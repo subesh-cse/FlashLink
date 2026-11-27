@@ -1,6 +1,6 @@
 from collections.abc import Generator
 from typing import Annotated
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, create_engine
 from fastapi import Depends
 from app.config import settings
 
@@ -13,8 +13,6 @@ engine = create_engine(
     pool_recycle=300,
 )
 
-def create_db_and_tables():
-    SQLModel.metadata.create_all(engine)
 
 def get_session() -> Generator[Session, None, None]:
     with Session(engine) as session:

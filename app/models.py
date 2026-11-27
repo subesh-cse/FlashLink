@@ -17,6 +17,7 @@ class Link(SQLModel, table=True):
   )
   user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
   clicks: int = Field(default=0)
+  expires_at: datetime | None = Field(default=None)
   
 class UserCreate(SQLModel):
   email: str 
