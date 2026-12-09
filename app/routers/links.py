@@ -1,3 +1,5 @@
+import redis
+from app.cache import RedisDep
 from fastapi import APIRouter, HTTPException, Depends, status
 from fastapi.responses import RedirectResponse
 from app.database import SessionDep
@@ -17,18 +19,31 @@ def get_my_links(session: SessionDep, current_user: Annotated[User, Depends(get_
    return links
 
 @router.delete("/links/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_link(id: int, session: SessionDep, current_user: Annotated[User, Depends(get_current_user)]):
-  link = session.get(Link, id)
-   
-  if not link:
-    raise HTTPException(status_code=404, detail="link not found")
-       
-  if(link.user_id != current_user.id):
-    raise HTTPException(status_code=403, detail="Not authorized to delete this link")
+def delete_link(
+    id: int,
+    session: SessionDep,
+    cache: RedisDep,
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    link = session.get(Link, id)
 
-  session.delete(link)
-  session.commit()
-  return
+    if not link:
+        raise HTTPException(status_code=404, detail="link not found")
+
+    if link.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this link")
+
+    short_code = link.short_code
+
+    session.delete(link)
+    session.commit()
+
+    try:
+        cache.delete(f"link:{short_code}")
+    except redis.RedisError:
+        pass
+
+    return
    
 
 @router.post("/shorten")
@@ -46,16 +61,36 @@ def create_shortcode(link_in: LinkCreate, session : SessionDep, current_user: An
 
 
 @router.get("/{short_code}")
-def redirect_url(short_code: str, session : SessionDep):
-  statement = select(Link).where(Link.short_code == short_code)
-  link = session.exec(statement).first()
+def redirect_url(short_code: str, session: SessionDep, cache: RedisDep):
+    cache_key = f"link:{short_code}"
+    cached_url = None
+    try:
+        cached_url = cache.get(cache_key)
+    except redis.RedisError:
+        pass
 
-  if not link:
-    raise HTTPException(status_code=404, detail="No short link found")
+    if cached_url:
+        return RedirectResponse(
+            url=cached_url,
+            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+        )
 
-  link.clicks += 1
+    statement = select(Link).where(Link.short_code == short_code)
+    link = session.exec(statement).first()
 
-  session.add(link)
-  session.commit()
-  
-  return RedirectResponse(url=link.original_url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+    if not link:
+        raise HTTPException(status_code=404, detail="No short link found")
+
+    link.clicks += 1
+    session.add(link)
+    session.commit()
+
+    try:
+        cache.set(cache_key, link.original_url, ex=3600)
+    except redis.RedisError:
+        pass
+
+    return RedirectResponse(
+        url=link.original_url,
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    )

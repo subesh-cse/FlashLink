@@ -69,3 +69,43 @@ def test_redirect(client):
     redirect_res = client.get(f"/{short_code}", follow_redirects=False)
     assert redirect_res.status_code in (307, 302)
     assert redirect_res.headers["location"].startswith("https://example.com")
+
+def test_redirect_caching(client, fake_redis):
+    client.post(
+            "/auth/register",
+            json={"email": "subesh@test.com", "password": "password123"},
+        )
+    login_res = client.post(
+            "/auth/login",
+            data={"username": "subesh@test.com", "password": "password123"},
+        )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    
+    shorten_res = client.post(
+            "/shorten",
+            json={"original_url": "https://example.com"},
+            headers=headers,
+        )
+
+    data = shorten_res.json()
+    link_id = data["id"]
+    short_code = data["short_code"]
+    original_url = data["original_url"]
+    cache_key = f"link:{short_code}"
+
+    assert fake_redis.get(cache_key) is None
+
+    res1 = client.get(f"/{short_code}", follow_redirects=False)
+    assert res1.status_code == 307
+    assert res1.headers["location"] == original_url
+    assert fake_redis.get(cache_key) == original_url
+
+    res2 = client.get(f"/{short_code}", follow_redirects=False)
+    assert res2.status_code == 307
+    links_res = client.get("/links/me", headers=headers)
+    assert links_res.json()[0]["clicks"] == 1
+
+    del_res = client.delete(f"/links/{link_id}", headers=headers)
+    assert del_res.status_code == 204
+    assert fake_redis.get(cache_key) is None
