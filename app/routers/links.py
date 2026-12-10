@@ -8,6 +8,7 @@ from sqlmodel import select
 from security import get_current_user
 from app.models import Link, User, LinkCreate
 from app.services.encoder import encode_base62
+from app.rate_limit import rate_limit_shorten
 
 router = APIRouter(tags=["Links"])
 
@@ -46,7 +47,7 @@ def delete_link(
     return
    
 
-@router.post("/shorten")
+@router.post("/shorten", dependencies=[Depends(rate_limit_shorten)])
 def create_shortcode(link_in: LinkCreate, session : SessionDep, current_user: Annotated[User,Depends(get_current_user)]):
   new_link = Link(original_url=str(link_in.original_url), user_id=current_user.id)
   session.add(new_link)
