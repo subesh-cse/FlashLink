@@ -109,3 +109,15 @@ def test_redirect_caching(client, fake_redis):
     del_res = client.delete(f"/links/{link_id}", headers=headers)
     assert del_res.status_code == 204
     assert fake_redis.get(cache_key) is None
+
+def test_login_rate_limit(client):
+    payload = {"username":"test@example.com", "password": "wrongpassword"}
+
+    for _ in range(5):
+        response = client.post("/auth/login", data=payload)
+        assert response.status_code == 401
+
+    response = client.post("/auth/login", data=payload)
+    assert response.status_code == 429
+    assert "Retry-After" in response.headers
+    

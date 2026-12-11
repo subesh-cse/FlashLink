@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, status, Depends
 from fastapi.security import OAuth2PasswordRequestForm
 from typing import Annotated
 from sqlmodel import select
-
+from app.rate_limit import rate_limit_login
 from app.models import UserCreate, User, Token, UserRead
 from app.database import SessionDep
 from security import hash_password, verify_password, create_access_token
@@ -32,7 +32,7 @@ def register_user(user_in: UserCreate, session: SessionDep):
 
 
 
-@router.post("/login", response_model= Token)
+@router.post("/login", response_model= Token, dependencies=[Depends(rate_limit_login)])
 def login_user(form_data: Annotated[OAuth2PasswordRequestForm, Depends()] , session: SessionDep):
   statement = select(User).where(User.email == form_data.username)
   user = session.exec(statement).first()
